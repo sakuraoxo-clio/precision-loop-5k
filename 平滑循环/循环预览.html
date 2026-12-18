@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>平滑循环 · 精密拼合</title>
+<style>
+:root{color-scheme:dark;font:14px/1.4 system-ui,"PingFang SC",sans-serif;background:#08080a;color:#fff}
+*{box-sizing:border-box}
+body{overflow:hidden;background:#08080a;margin:0}
+main,video{position:fixed;inset:0;width:100%;height:100%;outline:0}
+video{object-fit:contain;background:transparent}
+#bar{position:absolute;display:flex;align-items:center;gap:14px;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translate(-50%,0);width:min(748px,94%);padding:9px 13px;border:1px solid #ffffff32;border-radius:20px;box-shadow:0 4px 24px #0003;background:#101117bd;backdrop-filter:blur(24px) saturate(1.3);-webkit-backdrop-filter:blur(24px) saturate(1.3);transition:opacity .24s,transform .24s}
+main.idle{cursor:none}
+.idle #bar:not(:focus-within){opacity:0;pointer-events:none;transform:translate(-50%,8px)}
+button,select{background:transparent;color:inherit;border:0;font:inherit;cursor:pointer;padding:7px;border-radius:10px}
+button{display:grid;place-content:center;width:38px;height:38px}
+button:hover,select:hover{background:#ffffff1c}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #baff7d}
+svg{width:22px;height:22px}
+#position{font:12px ui-monospace,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+#seek{flex:1;min-width:40px;accent-color:#c4f586;cursor:pointer;margin:0;height:24px}
+select{font:13px system-ui,"PingFang SC",sans-serif}
+option{color:#fff;background:#292932}
+#notice{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#notice span{background:#101117c9;border-radius:14px;padding:12px 22px;max-width:90vw;text-align:center}
+#notice:empty{display:none}
+#pause,#play{pointer-events:none}
+@media(max-width:540px){#position{display:none}#bar{gap:5px;padding:6px 8px}button{width:33px}select{font-size:12px;padding-inline:3px;max-width:135px}#speed{max-width:64px}#seek{min-width:30px}button{width:32px}}
+@media(max-width:374px){#bar{gap:2px}#version{max-width:105px}#speed{max-width:60px}}
+</style>
+<main>
+<video id="movie" muted loop playsinline preload="auto" aria-label="精密拼合，十秒循环"></video>
+<div id="notice" role="status"></div>
+<div id="bar" role="group" aria-label="播放控制">
+<button id="state" type="button" title="暂停或播放（空格）" aria-label="暂停">
+<svg viewBox="0 0 24 24" fill="currentColor"><path id="pause" d="M5 4h5v16H5zm9 0h5v16h-5z"/><path id="play" d="M6 3 21 12 6 21Z" style="display:none"/></svg></button>
+<span id="position">00.00 / 10.00</span>
+<input type="range" id="seek" min="0" max="10" step=".001" value="0" aria-label="时间">
+<select id="version" aria-label="视频版本">
+<option value="原机位 60fps">新版 · 60 fps</option>
+<option value="原机位 120fps">高刷 · 120 fps</option>
+<option value="边缘对比 60fps">边缘对比 · 左旧右新</option>
+</select>
+<select id="speed" aria-label="播放速度">
+<option value="1">1×</option>
+<option value="0.5">0.5×</option>
+<option value="0.25">0.25×</option>
+</select>
+<button id="expand" type="button" aria-label="全屏" title="全屏（F）">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg>
+</button>
+</div>
+</main>
+<script>
+const id=s=>document.getElementById(s), wrap=document.querySelector('main'),v=id('movie'),seek=id('seek'),ver=id('version'),state=id('state');
+let timer, resume=false, dragging=false, lastPointer='mouse';
+function reveal(){
+  clearTimeout(timer);wrap.classList.remove('idle');
+  if(!v.paused&&!dragging)timer=setTimeout(()=>{
+    if(lastPointer==='mouse'&&document.activeElement.closest('#bar'))document.activeElement.blur();
+    wrap.classList.add('idle')
+  },1600)
+}
+function note(s){
+  id('notice').replaceChildren();
+  if(s){let msg=document.createElement('span');msg.textContent=s;id('notice').append(msg)}
+}
+function soundless(){v.muted=true;v.play().catch(e=>{if(e.name==='NotAllowedError')note('点按画面开始播放')})}
+function toggle(){v.paused?soundless():v.pause()}
+function change(){
+  id('pause').style.display=v.paused?'none':'';
+  id('play').style.display=v.paused?'':'none';
+  state.setAttribute('aria-label',v.paused?'播放':'暂停');
+  if(!v.paused)note('');
+  reveal()
+}
+async function fullscreen(){
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else if(wrap.requestFullscreen)await wrap.requestFullscreen();
+    else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();
+  }catch(_){reveal()}
+}
+
+function tick(){
+  const t=v.currentTime%10;
+  if(!dragging)seek.value=t;
+  id('position').textContent=t.toFixed(2).padStart(5,'0')+' / 10.00';
+  requestAnimationFrame(tick)
+}
+v.onplay=change;v.onpause=change;v.onplaying=()=>note('');
+v.onerror=()=>{note('视频未能载入，请确认预览页和 MP4 在同一文件夹。');reveal()};
+v.onclick=toggle;state.onclick=toggle;id('expand').onclick=fullscreen;
+const speed=id('speed');
+function applyRate(){v.defaultPlaybackRate=v.playbackRate=Number(speed.value)}
+speed.onchange=()=>{applyRate();reveal()};
+// Keep an uninterrupted decoder clock. Extend the buffer by one whole period at a time.
+let player=null;
+function seekTo(t){
+  const phase=Math.max(0,Math.min(9.999,t));
+  if(!player||!player.ready){if(player)player.at=phase;return}
+  const cycle=player.source?Math.floor(v.currentTime/10):0;
+  v.currentTime=cycle*10+phase
+}
+function opened(p){
+  if(p!==player)return;
+  p.ready=true;applyRate();
+  if(p.at>.0001)seekTo(p.at);
+  if(p.run){
+    if(p.direct||p.at>.0001)soundless();
+    else{
+      let started=false;
+      const begin=()=>{
+        if(started||p!==player||p.direct)return;
+        started=true;
+        if(v.paused&&!dragging)soundless()
+      };
+      if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(()=>requestAnimationFrame(begin));
+      setTimeout(begin,180)
+    }
+  }
+  reveal()
+}
+function direct(p){
+  if(p!==player||p.direct)return;
+  if(p.ready){p.at=v.currentTime%10;p.run=!v.paused}
+  p.direct=true;p.source=null;p.ready=false;p.bytes=null;
+  if(p.url)URL.revokeObjectURL(p.url);
+  v.ontimeupdate=null;
+  v.onerror=()=>{note('视频未能载入，请确认预览页和 MP4 在同一文件夹。');reveal()};
+  v.onloadedmetadata=()=>{v.onloadedmetadata=null;opened(p)};
+  v.loop=true;v.src='./平滑循环 · '+p.name+'.mp4';v.load()
+}
+function loadSegment(tag,codec,parts){
+  const p=player;
+  if(!p||p.tag!==tag||p.direct)return;
+  tag.remove();
+  const mime='video/mp4; codecs="'+codec+'"';
+  if(!window.MediaSource||!MediaSource.isTypeSupported(mime))return direct(p);
+  try{
+    const bytes=new Uint8Array(parts.length*196608);let n=0;
+    for(const piece of parts){
+      if(Uint8Array.fromBase64){
+        const buf=Uint8Array.fromBase64(piece);bytes.set(buf,n);n+=buf.length
+      }else{
+        const buf=atob(piece);for(let i=0;i<buf.length;i++)bytes[n++]=buf.charCodeAt(i)
+      }
+    }
+    p.bytes=bytes.subarray(0,n);
+    const ms=p.source=new MediaSource();
+    v.onerror=()=>direct(p);
+    ms.addEventListener('sourceopen',()=>{
+      if(p!==player||p.direct)return;
+      try{
+        const sb=ms.addSourceBuffer(mime);sb.mode='sequence';
+        let next=0,trim=0;
+        function fill(){
+          if(player!==p||p.direct||sb.updating||ms.readyState!=='open')return;
+          try{
+            const t=v.currentTime,base=Math.floor(t/10)*10;
+            if(base>trim && t-base>.45){trim=base;sb.remove(0,base);return}
+            if(next-t<5.5){sb.timestampOffset=next;sb.appendBuffer(p.bytes);next+=10}
+          }catch(e){direct(p)}
+        }
+        sb.onupdateend=()=>{if(p===player&&!p.direct&&!p.ready)opened(p);fill()};
+        sb.onerror=()=>direct(p);
+        v.ontimeupdate=fill;
+        fill()
+      }catch(e){direct(p)}
+    },{once:true});
+    p.url=URL.createObjectURL(ms);v.loop=false;v.src=p.url;
+  }catch(e){direct(p)}
+}
+function start(at,run){
+  const prev=player,p=player={at,run,name:ver.value,ready:false};
+  v.autoplay=false;v.onloadedmetadata=null;v.ontimeupdate=null;v.onerror=null;v.pause();
+  if(prev){prev.tag?.remove();prev.bytes=null;if(prev.url)URL.revokeObjectURL(prev.url)}
+  v.removeAttribute('src');v.load();note('');
+  if(!window.MediaSource)return direct(p);
+  const tag=p.tag=document.createElement('script');
+  tag.async=true;tag.src='./连续预览/'+p.name+'.js';
+  tag.onerror=()=>direct(p);document.body.append(tag)
+}
+ver.onchange=()=>start(player.ready?v.currentTime%10:player.at,player.ready?!v.paused:player.run);
+seek.onpointerdown=ev=>{seek.setPointerCapture(ev.pointerId);dragging=true;resume=!v.paused;v.pause();reveal()};
+seek.oninput=()=>seekTo(+seek.value);
+seek.onpointerup=seek.onpointercancel=()=>{dragging=false;if(resume)soundless();reveal()};
+document.addEventListener('pointermove',reveal);
+document.addEventListener('pointerdown',e=>{lastPointer=e.pointerType;reveal()});
+document.addEventListener('keydown',e=>{
+  lastPointer='key';reveal();
+  if(e.metaKey||e.altKey||e.ctrlKey||e.target.closest('input,select,button'))return;
+  if(e.code==='Space'){e.preventDefault();toggle()}
+  if(e.code==='KeyF')fullscreen();
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    e.preventDefault();v.pause();
+    const fps=ver.value.endsWith('120fps')?120:60;
+    const i=Math.floor(v.currentTime*fps+.001)+(e.key==='ArrowRight'?1:-1);
+    seekTo(((i+fps*10)%(fps*10)+.05)/fps)
+  }
+});
+tick();change();start(0,true);
+</script>
+</html>

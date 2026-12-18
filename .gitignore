@@ -1,0 +1,15 @@
+.DS_Store
+__pycache__/
+.venv/
+.work/
+*.blend*
+*.mp4
+*.saver/
+*.zip
+*.dylib
+*.raw
+renders/
+重新输出/
+平滑循环/校准材质/
+平滑循环/连续预览/
+平滑循环/5K 屏保/*.png
